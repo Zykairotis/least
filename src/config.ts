@@ -15,6 +15,15 @@ export type ShellBackend = "auto" | "cmd" | "powershell" | "bash" | "wsl";
 export type OutputMode = "raw" | "compact" | "compressed";
 export type CodexSessionsMode = "off" | "metadata" | "read";
 
+export interface ContextModeConfig {
+  /** Expose Context Mode's ctx_* tools through Least. Default: false. */
+  enabled: boolean;
+  /** Path to Context Mode's server.mjs or its install directory. Default: found from the Claude Code plugin registry. */
+  serverPath?: string;
+  /** Context Mode data directory (CONTEXT_MODE_DATA_DIR). Default: Context Mode's own ~/.context-mode, shared with Claude Code and Codex. */
+  dataDir?: string;
+}
+
 export interface HttpToolsConfig {
   enabled: boolean;
   allowedHosts: string[];
@@ -117,6 +126,7 @@ export interface LeastConfig {
   packageScriptTools: PackageScriptToolsConfig;
   codexSessions: CodexSessionsMode;
   codexDir: string;
+  contextMode: ContextModeConfig;
 }
 
 export const DEFAULT_HTTP_ALLOWED_HOSTS = ["localhost", "127.0.0.1", "::1", "host.docker.internal"];
@@ -534,6 +544,15 @@ export function loadConfig(argv = process.argv.slice(2)): LeastConfig {
       )
     },
     codexSessions: codexSessionsFrom(process.env.LEAST_CODEX_SESSIONS),
-    codexDir: path.resolve(expandHome(process.env.LEAST_CODEX_DIR ?? path.join(os.homedir(), ".codex")))
+    codexDir: path.resolve(expandHome(process.env.LEAST_CODEX_DIR ?? path.join(os.homedir(), ".codex"))),
+    contextMode: {
+      enabled: args["context-mode"] === true || boolFrom(process.env.LEAST_CONTEXT_MODE, false),
+      serverPath:
+        (typeof args["context-mode-server"] === "string" ? args["context-mode-server"] : undefined) ??
+        (process.env.LEAST_CONTEXT_MODE_SERVER || undefined),
+      dataDir:
+        (typeof args["context-mode-data-dir"] === "string" ? args["context-mode-data-dir"] : undefined) ??
+        (process.env.LEAST_CONTEXT_MODE_DATA_DIR || undefined)
+    }
   };
 }
