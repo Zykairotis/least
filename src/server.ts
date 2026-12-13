@@ -4,6 +4,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { LeastConfig } from "./config.js";
 import { WorkspaceManager, PathGuard, LeastError, type Workspace } from "./guard.js";
+import { CONTEXT_MODE_TOOL_NAMES, contextModeToolAllowed, registerContextModeTools } from "./contextModeOps.js";
 import { contextPack, invalidateContextPack } from "./contextPackOps.js";
 import {
   repoTree,
@@ -503,6 +504,8 @@ function shouldRegisterTool(config: LeastConfig, name: string): boolean {
   if (PROJECT_MEMORY_TOOLS.has(name) && !config.projectMemory) return false;
   if (name === "codex_sessions" && config.codexSessions === "off") return false;
   if (name === "read_codex_session" && config.codexSessions !== "read") return false;
+  // Under yolo, registerContextModeTools has already applied contextModeToolAllowed.
+  if (CONTEXT_MODE_TOOL_NAMES.has(name)) return contextModeToolAllowed(config, name);
   if (LOCK_TOOLS.has(name)) {
     return config.concurrencyMode === "lease";
   }
@@ -787,6 +790,12 @@ function serverInstructions(config: LeastConfig): string {
       "Keep the same client session (or pass lease_token) across mutations. Release when finished if others may need the workspace.",
       "Read files first and pass expected_sha256 from the read result into write/edit to avoid stale overwrites.",
       "If another session owns the lock, use workspace_lock_status and wait for release or lease expiry."
+    );
+  }
+  if (config.contextMode.enabled) {
+    lines.push(
+      "",
+      "Context Mode tools (ctx_*) are available: use ctx_execute or ctx_batch with an intent for commands with large output, ctx_index for docs or large files you will query again, and ctx_search to query what was indexed instead of re-reading it. The index is per project and shared with Claude Code and Codex sessions on the same repository."
     );
   }
   lines.push("", `Current modes: tool=${config.toolMode}, toolset=${config.toolset}, bash=${config.bashMode}, write=${config.writeMode}, concurrency=${config.concurrencyMode}.`);
@@ -1388,6 +1397,11 @@ export function createLeastServer(
       // Background warmup is best-effort only.
     });
   }
+
+  // Context Mode ctx_* tools (off unless --context-mode / LEAST_CONTEXT_MODE=1). See docs/context-mode.md.
+  registerContextModeTools(config, guard, (id) => workspaces.getWorkspace(id), (name, toolOptions, handler) =>
+    registerCodexTool(config, authMode, registry, server, name, toolOptions, handler)
+  );
 
   registerCodexTool(
     config,
